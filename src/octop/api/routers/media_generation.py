@@ -25,6 +25,7 @@ class MediaProviderPresetResponse(BaseModel):
     base_url: str
     image_models: list[str]
     video_models: list[str]
+    supports_video: bool
     three_d_models: list[str] = Field(default_factory=list)
 
 
@@ -60,14 +61,17 @@ class MediaProviderBody(BaseModel):
     enabled: bool = True
     base_url: str
     image_enabled: bool = True
-    video_enabled: bool = True
-    image_model: str
-    video_model: str
+    video_enabled: bool = Field(
+        default=True,
+        description="Defaults to off for OpenAI and compatible gateways without preset video models.",
+    )
+    image_model: str = ""
+    video_model: str = ""
     three_d_enabled: bool = False
     three_d_model: str = ""
     api_key: str | None = Field(
         default=None,
-        description="Write-only API key; omit to keep the stored value.",
+        description="Write-only API key. Omit to keep it only if the provider and API URL are unchanged.",
     )
     clear_api_key: bool = Field(
         default=False,
@@ -75,7 +79,10 @@ class MediaProviderBody(BaseModel):
     )
 
     def to_domain(self) -> MediaProviderUpdate:
-        return MediaProviderUpdate(**self.model_dump())
+        fields = self.model_dump()
+        if "video_enabled" not in self.model_fields_set:
+            fields["video_enabled"] = bool(MEDIA_PROVIDER_PRESETS[self.provider].video_models)
+        return MediaProviderUpdate(**fields)
 
 
 class MediaGenerationSettingsBody(BaseModel):
@@ -154,6 +161,7 @@ async def list_media_provider_presets(
             base_url=item.base_url,
             image_models=list(item.image_models),
             video_models=list(item.video_models),
+            supports_video=item.supports_video,
             three_d_models=list(item.three_d_models),
         )
         for item in MEDIA_PROVIDER_PRESETS.values()

@@ -4,6 +4,8 @@ export type MediaProviderName =
   | "volcengine"
   | "dashscope"
   | "minimax"
+  | "openai"
+  | "openai-compatible"
   | "tencent-tokenhub";
 
 export interface MediaProviderPreset {
@@ -12,6 +14,7 @@ export interface MediaProviderPreset {
   base_url: string;
   image_models: string[];
   video_models: string[];
+  supports_video: boolean;
   three_d_models: string[];
 }
 

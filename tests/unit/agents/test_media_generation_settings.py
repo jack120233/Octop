@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -11,6 +14,7 @@ from octop.infra.agents.settings.media_generation import (
     DEFAULT_PROVIDER_ID,
     MediaGenerationSettingsStore,
     MediaProviderUpdate,
+    fetch_media_provider_models,
     verify_media_credentials,
 )
 from octop.infra.connectors.crypto import encrypt_credentials
@@ -18,6 +22,7 @@ from octop.infra.db.migrate import run_migrations
 from octop.infra.db.pool import SqlitePool
 from octop.infra.db.repos.secrets import SecretRepo
 from octop.infra.db.repos.settings import SettingsRepo
+from octop.infra.errors import OctopError
 
 
 @pytest.fixture
@@ -67,6 +72,13 @@ def _provider(
             "hy-video-v1.5",
             "hy-3d-3.6",
         ),
+        "openai": (
+            "https://api.openai.com/v1",
+            "gpt-image-1",
+            "",
+            "",
+        ),
+        "openai-compatible": ("https://gateway.test/api", "paint-xl", "motion-xl", ""),
     }
     base_url, image_model, video_model, default_3d = defaults[provider]
     return MediaProviderUpdate(
@@ -185,6 +197,13 @@ def test_disabled_media_generation_does_not_build_harness_config(
             "https://api.minimax.cn/v1/models",
         ),
         (
+            "openai",
+            "https://api.openai.com/v1",
+            "https://api.openai.com/v1/models",
+        ),
+        ("openai-compatible", "https://gateway.test/", "https://gateway.test/v1/models"),
+        ("openai-compatible", "https://gateway.test/api/", "https://gateway.test/api/models"),
+        (
             "tencent-tokenhub",
             "https://tokenhub.tencentmaas.com/v1",
             "https://tokenhub.tencentmaas.com/v1/models",
@@ -223,8 +242,6 @@ def test_tencent_tokenhub_three_d_settings_and_non_3d_rejection(
     store: tuple[MediaGenerationSettingsStore, SettingsRepo, SecretRepo],
 ) -> None:
     import importlib
-
-    from octop.infra.errors import OctopError
 
     media, _, _ = store
     with pytest.raises(OctopError, match="does not support 3D generation"):
@@ -293,3 +310,178 @@ async def test_verify_media_credentials_surfaces_tokenhub_error_envelope() -> No
         )
 
     assert result == {"ok": False, "error": "Invalid API key"}
+
+
+@pytest.mark.asyncio
+async def test_openai_routes_and_model_tests_use_compatible_adapter(
+    store: tuple[MediaGenerationSettingsStore, SettingsRepo, SecretRepo],
+) -> None:
+    media, _, _ = store
+    image = _provider("official", "openai", api_key="test-image", video_enabled=False)
+    video = _provider("gateway", "openai-compatible", api_key="test-video", image_enabled=False)
+    view = media.save(
+        enabled=True,
+        providers=[image, video],
+        default_image_provider=image.id,
+        default_video_provider=video.id,
+    )
+    assert [p.provider for p in view.providers] == ["openai", "openai-compatible"]
+    config = media.harness_config()
+    assert config is not None
+    assert config.default_image_provider == image.id
+    assert config.default_video_provider == video.id
+    assert [(p.id, p.provider) for p in config.providers] == [
+        ("official", "openai-compatible"),
+        ("gateway", "openai-compatible"),
+    ]
+    assert not config.providers[0].video_enabled
+    assert not config.providers[1].image_enabled
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if request.url.path.endswith("/videos"):
+            assert str(request.url) == "https://gateway.test/api/videos"
+            assert request.headers["authorization"] == "Bearer test-video"
+            assert body["model"] == "motion-xl"
+            return httpx.Response(200, json={"status": "completed", "id": "test-task"})
+        assert str(request.url) == "https://api.openai.com/v1/images/generations"
+        assert request.headers["authorization"] == "Bearer test-image"
+        assert body["model"] == "gpt-image-1"
+        return httpx.Response(200, json={"data": [{"b64_json": "dGVzdA=="}]})
+
+    with patch.object(
+        httpx.AsyncHTTPTransport, "handle_async_request", side_effect=handler
+    ) as send:
+        assert await media.test_model(replace(image, api_key=None), kind="image") == {"ok": True}
+        assert await media.test_model(replace(video, api_key=None), kind="video") == {"ok": True}
+        with pytest.raises(OctopError, match="does not enable video"):
+            await media.test_model(image, kind="video")
+        assert send.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["openai", "openai-compatible"])
+async def test_media_model_discovery(provider: str) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/v1/models"
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {"id": "gpt-image-test"},
+                    {"id": "sora-test"},
+                    {"id": "vendor-42"},
+                    {"id": "offline", "status": "offline"},
+                ]
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        result = await fetch_media_provider_models(
+            provider, "test-key", base_url="https://gateway.test/v1", client=client
+        )
+    if provider == "openai":
+        assert "gpt-image-test" in result["image_models"]
+        assert result["video_models"] == ["sora-test"]
+        assert "vendor-42" not in result["image_models"]
+    else:
+        assert "vendor-42" in result["image_models"]
+        assert "vendor-42" in result["video_models"]
+        assert "sora-test" not in result["image_models"]
+        assert "gpt-image-test" not in result["video_models"]
+    assert "offline" not in result["image_models"]
+    assert result["three_d_models"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"base_url": "https://other.test/v1"},
+        {"base_url": "https://gateway.test/another-tenant"},
+        {"provider": "openai"},
+    ],
+)
+async def test_stored_media_key_is_bound_to_provider_and_url(
+    store: tuple[MediaGenerationSettingsStore, SettingsRepo, SecretRepo],
+    change: dict[str, str],
+) -> None:
+    media, _, _ = store
+    original = _provider("tenant", "openai-compatible", video_enabled=False)
+
+    def save(item: MediaProviderUpdate) -> None:
+        media.save(
+            enabled=True,
+            providers=[item],
+            default_image_provider=item.id,
+            default_video_provider=None,
+        )
+
+    save(replace(original, api_key="first-test-key"))
+    save(replace(original, base_url=original.base_url + "/"))
+    changed = replace(original, **change)
+    with patch.object(httpx.AsyncHTTPTransport, "handle_async_request") as send:
+        with pytest.raises(OctopError, match="Re-enter"):
+            save(changed)
+        with pytest.raises(OctopError, match="Re-enter"):
+            await media.test_connection(changed)
+        with pytest.raises(OctopError, match="Re-enter"):
+            await media.fetch_models(changed)
+        with pytest.raises(OctopError, match="Re-enter"):
+            await media.test_model(changed, kind="image")
+        send.assert_not_called()
+    assert media.api_key(original.id) == "first-test-key"
+    assert media.load().providers[0].base_url == original.base_url
+    save(replace(changed, api_key="new-test-key"))
+    assert media.api_key(original.id) == "new-test-key"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://gateway.test",
+        "https://user:pass@gateway.test",
+        "https://gateway.test:bad",
+        "https://gateway.test/api?key=test",
+        "https://gateway.test/api#fragment",
+    ],
+)
+def test_custom_media_rejects_invalid_api_addresses(
+    store: tuple[MediaGenerationSettingsStore, SettingsRepo, SecretRepo], url: str
+) -> None:
+    media, _, _ = store
+    item = _provider("gateway", "openai-compatible", video_enabled=False)
+    with pytest.raises(OctopError, match="base_url"):
+        media.save(
+            enabled=False,
+            providers=[replace(item, base_url=url)],
+            default_image_provider=None,
+            default_video_provider=None,
+        )
+
+
+@pytest.mark.asyncio
+async def test_missing_adapter_never_reroutes_images_to_another_provider(
+    store: tuple[MediaGenerationSettingsStore, SettingsRepo, SecretRepo],
+) -> None:
+    media, _, _ = store
+    image = _provider("official", "openai", api_key="test-key", video_enabled=False)
+    ark = _provider("ark", "volcengine", api_key="test-ark-key")
+    media.save(
+        enabled=True,
+        providers=[image, ark],
+        default_image_provider=image.id,
+        default_video_provider=ark.id,
+    )
+    with patch("octop_harness.media.BUILTIN_MEDIA_PROVIDERS", {"volcengine": object()}):
+        config = media.harness_config()
+        assert config is not None
+        assert config.default_image_provider is None
+        assert config.default_video_provider == ark.id
+        assert [p.id for p in config.providers] == [ark.id]
+        assert not config.providers[0].image_enabled
+        assert config.providers[0].video_enabled
+        result = await media.test_model(image, kind="image")
+        assert result["ok"] is False
+        assert "upgrade octop-harness" in str(result["error"])
+    assert media.load().default_image_provider == image.id

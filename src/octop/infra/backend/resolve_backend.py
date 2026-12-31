@@ -17,12 +17,15 @@ from octop.infra.backend.tos_backend import tos_backend_from_spec
 
 
 def materialize_octop_specs(spec: Any) -> Any:
-    """Replace Octop-owned spec nodes with live backends. Other specs pass through."""
+    """Apply Octop's backend policy before resolving each spec with harness."""
     if not isinstance(spec, dict):
         return spec
-    kind = str(spec.get("type") or "").lower()
+    kind = str(spec.get("type") or "").strip().lower()
     if kind == "tos":
         return tos_backend_from_spec(spec)
+    if kind == "e2b_compat":
+        # Octop takes E2B connection settings only from the server environment.
+        return {k: v for k, v in spec.items() if k not in {"api_url", "api_key", "domain"}}
     if kind != "composite":
         return spec
     out = dict(spec)

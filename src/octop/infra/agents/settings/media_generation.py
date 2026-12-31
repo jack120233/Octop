@@ -24,7 +24,9 @@ from octop.infra.errors import ErrorCode, OctopError
 if TYPE_CHECKING:
     from octop_harness import MediaGenerationConfig
 
-MediaProviderName = Literal["volcengine", "dashscope", "minimax", "tencent-tokenhub"]
+MediaProviderName = Literal[
+    "volcengine", "dashscope", "minimax", "tencent-tokenhub", "openai", "openai-compatible"
+]
 MediaTestKind = Literal["image", "video", "3d"]
 
 DEFAULT_PROVIDER_ID = "volcengine-default"
@@ -47,6 +49,10 @@ _KEY_VIDEO_MODEL = "media_generation_video_model"
 _SECRET_CREDENTIALS = "media_generation_credentials"
 
 
+def _harness_provider(provider: MediaProviderName) -> str:
+    return "openai-compatible" if provider == "openai" else provider
+
+
 @dataclass(frozen=True)
 class MediaProviderPreset:
     """Built-in provider defaults shown by the admin UI."""
@@ -60,15 +66,19 @@ class MediaProviderPreset:
 
     @property
     def default_image_model(self) -> str:
-        return self.image_models[0]
+        return self.image_models[0] if self.image_models else ""
 
     @property
     def default_video_model(self) -> str:
-        return self.video_models[0]
+        return self.video_models[0] if self.video_models else ""
 
     @property
     def supports_three_d(self) -> bool:
         return bool(self.three_d_models)
+
+    @property
+    def supports_video(self) -> bool:
+        return bool(self.video_models) or _harness_provider(self.provider) == "openai-compatible"
 
     @property
     def default_three_d_model(self) -> str:
@@ -118,6 +128,20 @@ MEDIA_PROVIDER_PRESETS: dict[MediaProviderName, MediaProviderPreset] = {
         base_url="https://api.minimax.cn",
         image_models=("image-01", "image-01-live"),
         video_models=("MiniMax-H3", "MiniMax-H3-Max"),
+    ),
+    "openai": MediaProviderPreset(
+        provider="openai",
+        display_name="OpenAI",
+        base_url="https://api.openai.com/v1",
+        image_models=("gpt-image-1", "gpt-image-1-mini", "dall-e-3", "dall-e-2"),
+        video_models=(),
+    ),
+    "openai-compatible": MediaProviderPreset(
+        provider="openai-compatible",
+        display_name="Custom (OpenAI compatible)",
+        base_url="",
+        image_models=(),
+        video_models=(),
     ),
     "tencent-tokenhub": MediaProviderPreset(
         provider="tencent-tokenhub",
@@ -314,7 +338,7 @@ def _normalized_update(item: MediaProviderUpdate) -> MediaProviderUpdate:
     )
 
 
-def _validate_provider(item: MediaProviderUpdate) -> None:
+def _validate_provider(item: MediaProviderUpdate, *, require_models: bool = True) -> None:
     if not _PROVIDER_ID.fullmatch(item.id):
         raise _bad_args(
             "provider id must use 1-64 lowercase letters, numbers, dots, underscores, or hyphens"
@@ -324,11 +348,23 @@ def _validate_provider(item: MediaProviderUpdate) -> None:
     preset = MEDIA_PROVIDER_PRESETS[item.provider]
     if not item.display_name:
         raise _bad_args(f"display_name is required for provider {item.id}")
-    parsed = urlsplit(item.base_url)
-    if parsed.scheme != "https" or not parsed.netloc:
+    try:
+        parsed = urlsplit(item.base_url)
+        _ = parsed.port
+    except ValueError as exc:
+        raise _bad_args(f"Invalid base_url for provider {item.id}") from exc
+    if parsed.scheme != "https" or not parsed.hostname or any(c.isspace() for c in item.base_url):
         raise _bad_args(f"provider {item.id} base_url must be an HTTPS URL")
+    if _harness_provider(item.provider) == "openai-compatible" and (
+        parsed.username is not None or parsed.query or parsed.fragment
+    ):
+        raise _bad_args("base_url must not contain credentials, a query or a fragment")
     if item.three_d_enabled and not preset.supports_three_d:
         raise _bad_args(f"provider {item.provider} does not support 3D generation")
+    if item.video_enabled and not preset.supports_video:
+        raise _bad_args(f"provider {item.provider} does not support video generation")
+    if not require_models:
+        return
     if item.enabled and not (item.image_enabled or item.video_enabled or item.three_d_enabled):
         raise _bad_args(f"provider {item.id} must enable image, video, or 3D generation")
     if item.enabled and item.image_enabled and not item.image_model:
@@ -346,7 +382,7 @@ def _probe_url(provider: MediaProviderName, base_url: str) -> str:
         return urlunsplit((parsed.scheme, parsed.netloc, "/ping", "", ""))
     if provider == "dashscope":
         return f"{base}/models?page_no=1&page_size=1"
-    return f"{base}/models" if base.endswith("/v1") else f"{base}/v1/models"
+    return _models_list_url(provider, base)
 
 
 def _models_list_url(provider: MediaProviderName, base_url: str) -> str:
@@ -355,6 +391,8 @@ def _models_list_url(provider: MediaProviderName, base_url: str) -> str:
         return f"{base}/models?page_no=1&page_size=200"
     if provider == "volcengine":
         return f"{base}/models"
+    if _harness_provider(provider) == "openai-compatible":
+        return f"{base}/models" if urlsplit(base).path else f"{base}/v1/models"
     return f"{base}/models" if base.endswith("/v1") else f"{base}/v1/models"
 
 
@@ -443,6 +481,15 @@ def _classify_remote_models(
             if lower.startswith("image-") or "image" in lower:
                 image_found.append(model_id)
             elif any(tok in lower for tok in ("hailuo", "minimax-h3", "video")):
+                video_found.append(model_id)
+        elif _harness_provider(provider) == "openai-compatible":
+            if any(tok in lower for tok in ("gpt-image", "dall-e")):
+                image_found.append(model_id)
+            elif "sora" in lower:
+                video_found.append(model_id)
+            elif provider == "openai-compatible":
+                # Gateways can use arbitrary IDs without reporting output modalities.
+                image_found.append(model_id)
                 video_found.append(model_id)
 
     def _merge(preset_models: tuple[str, ...], discovered: list[str]) -> list[str]:
@@ -628,7 +675,8 @@ async def verify_media_model(
 
     media_mod = importlib.import_module("octop_harness.media")
     supported_providers = getattr(media_mod, "BUILTIN_MEDIA_PROVIDERS", ())
-    if supported_providers and item.provider not in supported_providers:
+    adapter = _harness_provider(item.provider)
+    if supported_providers and adapter not in supported_providers:
         return {
             "ok": False,
             "error": (
@@ -640,7 +688,7 @@ async def verify_media_model(
     config = _construct_dataclass_compat(
         MediaProviderConfig,
         id=item.id,
-        provider=item.provider,
+        provider=adapter,
         api_key=api_key,
         base_url=item.base_url,
         image_model=item.image_model,
@@ -674,9 +722,9 @@ async def verify_media_model(
                 VideoGenerationRequest(
                     prompt="A static blue circle on a white background.",
                     first_frame=first_frame,
-                    duration=5,
+                    duration=4 if adapter == "openai-compatible" else 5,
                     aspect_ratio="16:9",
-                    resolution="480p",
+                    resolution="720p" if adapter == "openai-compatible" else "480p",
                     generate_audio=False,
                     watermark=False,
                 )
@@ -745,7 +793,10 @@ class MediaGenerationSettingsStore:
                         enabled=bool(raw.get("enabled", True)),
                         base_url=str(raw.get("base_url") or preset.base_url).strip().rstrip("/"),
                         image_enabled=bool(raw.get("image_enabled", True)),
-                        video_enabled=bool(raw.get("video_enabled", True)),
+                        video_enabled=(
+                            bool(raw.get("video_enabled", bool(preset.video_models)))
+                            and preset.supports_video
+                        ),
                         image_model=str(
                             raw.get("image_model") or preset.default_image_model
                         ).strip(),
@@ -822,14 +873,15 @@ class MediaGenerationSettingsStore:
         if enabled and not any(item.enabled for item in normalized):
             raise _bad_args("at least one media provider must be enabled")
 
+        previous = self.load()
         old_credentials = self._credentials()
         credentials: dict[str, str] = {}
         for item in normalized:
-            if item.clear_api_key:
-                continue
-            api_key = item.api_key or old_credentials.get(item.id)
+            api_key = self._resolve_key(item, previous, old_credentials.get(item.id))
             if api_key:
                 credentials[item.id] = api_key
+        if enabled and not any(item.enabled and item.id in credentials for item in normalized):
+            raise _bad_args("At least one enabled media provider requires an API key")
 
         image_route = _optional_string(default_image_provider)
         video_route = _optional_string(default_video_provider)
@@ -906,10 +958,12 @@ class MediaGenerationSettingsStore:
         credentials: dict[str, str],
     ) -> None:
         enabled_attr = _kind_enabled_attr(kind)
-        capable = [item for item in providers if item.enabled and getattr(item, enabled_attr)]
-        if enabled and capable and route is None:
-            raise _bad_args(f"{_kind_route_field(kind)} is required")
         if route is None:
+            if enabled and any(
+                item.enabled and item.id in credentials and getattr(item, enabled_attr)
+                for item in providers
+            ):
+                raise _bad_args(f"{_kind_route_field(kind)} is required")
             return
         target = by_id.get(route)
         if target is None:
@@ -936,15 +990,36 @@ class MediaGenerationSettingsStore:
     def api_key(self, provider_id: str) -> str | None:
         return self._credentials().get(provider_id)
 
+    @staticmethod
+    def _resolve_key(
+        item: MediaProviderUpdate, previous: MediaGenerationSettings, stored_key: str | None
+    ) -> str | None:
+        if item.clear_api_key:
+            return None
+        if item.api_key or not stored_key:
+            return item.api_key
+        saved = previous.provider_by_id(item.id)
+        if not saved or saved.provider != item.provider or saved.base_url != item.base_url:
+            raise _bad_args(
+                f"Re-enter the API key for provider {item.id!r} after changing its endpoint"
+            )
+        return stored_key
+
+    def _prepare_request(
+        self, item: MediaProviderUpdate, *, require_models: bool = False
+    ) -> tuple[MediaProviderUpdate, str]:
+        normalized = _normalized_update(item)
+        _validate_provider(normalized, require_models=require_models)
+        key = self._resolve_key(normalized, self.load(), self.api_key(normalized.id))
+        if not key:
+            raise _bad_args(f"API key is required for provider {normalized.id!r}")
+        return normalized, key
+
     async def test_connection(
         self,
         item: MediaProviderUpdate,
     ) -> dict[str, object]:
-        normalized = _normalized_update(item)
-        _validate_provider(normalized)
-        key = normalized.api_key or self.api_key(normalized.id)
-        if not key:
-            raise _bad_args(f"API key is required for provider {normalized.id!r}")
+        normalized, key = self._prepare_request(item)
         return await verify_media_credentials(
             normalized.provider,
             key,
@@ -955,11 +1030,7 @@ class MediaGenerationSettingsStore:
         self,
         item: MediaProviderUpdate,
     ) -> dict[str, object]:
-        normalized = _normalized_update(item)
-        _validate_provider(normalized)
-        key = normalized.api_key or self.api_key(normalized.id)
-        if not key:
-            raise _bad_args(f"API key is required for provider {normalized.id!r}")
+        normalized, key = self._prepare_request(item)
         return await fetch_media_provider_models(
             normalized.provider,
             key,
@@ -972,13 +1043,9 @@ class MediaGenerationSettingsStore:
         *,
         kind: MediaTestKind,
     ) -> dict[str, object]:
-        normalized = _normalized_update(item)
-        _validate_provider(normalized)
+        normalized, key = self._prepare_request(item, require_models=True)
         if not getattr(normalized, _kind_enabled_attr(kind)):
             raise _bad_args(f"provider {normalized.id!r} does not enable {kind}")
-        key = normalized.api_key or self.api_key(normalized.id)
-        if not key:
-            raise _bad_args(f"API key is required for provider {normalized.id!r}")
         return await verify_media_model(normalized, key, kind=kind)
 
     def harness_config(self) -> MediaGenerationConfig | None:
@@ -996,43 +1063,46 @@ class MediaGenerationSettingsStore:
         supported_providers = set(getattr(media_mod, "BUILTIN_MEDIA_PROVIDERS", ()))
 
         credentials = self._credentials()
+        available = [
+            item
+            for item in view.providers
+            if item.enabled
+            and credentials.get(item.id)
+            and (not supported_providers or _harness_provider(item.provider) in supported_providers)
+        ]
+        # Harness picks another enabled provider when a default is missing on an older runtime.
+        provider_ids = {item.id for item in available}
+        image_available = view.default_image_provider in provider_ids
+        video_available = view.default_video_provider in provider_ids
+        three_d_available = view.default_three_d_provider in provider_ids
         providers = [
             _construct_dataclass_compat(
                 MediaProviderConfig,
                 id=item.id,
-                provider=item.provider,
+                provider=_harness_provider(item.provider),
                 api_key=credentials[item.id],
                 base_url=item.base_url,
                 image_model=item.image_model,
                 video_model=item.video_model,
                 three_d_model=item.three_d_model,
                 enabled=item.enabled,
-                image_enabled=item.image_enabled,
-                video_enabled=item.video_enabled,
-                three_d_enabled=item.three_d_enabled,
+                image_enabled=item.image_enabled and image_available,
+                video_enabled=item.video_enabled and video_available,
+                three_d_enabled=item.three_d_enabled and three_d_available,
             )
-            for item in view.providers
-            if item.enabled
-            and credentials.get(item.id)
-            and (not supported_providers or item.provider in supported_providers)
+            for item in available
+            if (item.image_enabled and image_available)
+            or (item.video_enabled and video_available)
+            or (item.three_d_enabled and three_d_available)
         ]
         if not providers:
             return None
-        provider_ids = {item.id for item in providers}
         config: MediaGenerationConfig = _construct_dataclass_compat(
             MediaGenerationConfig,
             providers=providers,
-            default_image_provider=(
-                view.default_image_provider if view.default_image_provider in provider_ids else None
-            ),
-            default_video_provider=(
-                view.default_video_provider if view.default_video_provider in provider_ids else None
-            ),
-            default_three_d_provider=(
-                view.default_three_d_provider
-                if view.default_three_d_provider in provider_ids
-                else None
-            ),
+            default_image_provider=view.default_image_provider if image_available else None,
+            default_video_provider=view.default_video_provider if video_available else None,
+            default_three_d_provider=view.default_three_d_provider if three_d_available else None,
         )
         return config
 

@@ -92,6 +92,8 @@ async def test_media_provider_presets_include_all_p0_adapters(
         "volcengine",
         "dashscope",
         "minimax",
+        "openai",
+        "openai-compatible",
         "tencent-tokenhub",
     ]
     presets = {item["provider"]: item for item in response.json()}
@@ -102,10 +104,60 @@ async def test_media_provider_presets_include_all_p0_adapters(
     assert "qwen-image-3.0-pro" in presets["dashscope"]["image_models"]
     assert "wan3.0-video-prime" in presets["dashscope"]["video_models"]
     assert "image-01-live" in presets["minimax"]["image_models"]
+    assert presets["openai"]["base_url"] == "https://api.openai.com/v1"
+    assert presets["openai-compatible"]["base_url"] == ""
+    for name in ("openai", "openai-compatible"):
+        assert presets[name]["supports_video"] is True
+        assert presets[name]["video_models"] == []
+        assert presets[name]["three_d_models"] == []
     assert presets["tencent-tokenhub"]["base_url"] == "https://tokenhub.tencentmaas.com/v1"
     assert "hy-image-v3.5-preview" in presets["tencent-tokenhub"]["image_models"]
     assert "hy-video-v1.5" in presets["tencent-tokenhub"]["video_models"]
     assert "hy-3d-3.6" in presets["tencent-tokenhub"]["three_d_models"]
+
+
+@pytest.mark.asyncio
+async def test_custom_media_discovery_before_selection_and_image_only_route(
+    env_admin_client: tuple[httpx.AsyncClient, dict[str, str]],
+) -> None:
+    client, auth = env_admin_client
+    path = "/api/admin/media-generation"
+    legacy = (await client.get(path, headers=auth)).json()["providers"][0]
+    provider = {
+        "id": "custom-1",
+        "provider": "openai-compatible",
+        "display_name": "Gateway",
+        "api_key": "gateway-test-key",
+        "base_url": "https://gateway.test/api",
+    }
+    with patch.object(
+        httpx.AsyncHTTPTransport,
+        "handle_async_request",
+        return_value=httpx.Response(200, json={"data": [{"id": "paint-xl"}]}),
+    ) as send:
+        models = await client.post(
+            f"{path}/fetch-models", headers=auth, json={"provider": provider}
+        )
+        assert models.json()["image_models"] == ["paint-xl"]
+        assert str(send.await_args.args[0].url) == "https://gateway.test/api/models"
+
+    payload = {
+        "enabled": True,
+        "providers": [legacy, provider],
+        "default_image_provider": "custom-1",
+    }
+    missing = await client.put(path, headers=auth, json=payload)
+    assert missing.status_code == 400
+    provider["image_model"] = "paint-xl"
+    saved = await client.put(path, headers=auth, json=payload)
+    assert saved.status_code == 200, saved.text
+    assert "gateway-test-key" not in saved.text
+    result = (await client.get(path, headers=auth)).json()
+    assert result["default_image_provider"] == "custom-1"
+    assert result["default_video_provider"] is None
+    assert result["providers"][1]["video_enabled"] is False
+    assert result["providers"][1]["api_key_set"] is True
+    assert result["providers"][0] == legacy
 
 
 @pytest.mark.asyncio

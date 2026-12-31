@@ -26,15 +26,15 @@ wheels = [
 
 [[package]]
 name = "agent-client-protocol"
-version = "1.1.0"
+version = "1.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pydantic" },
     { name = "pydantic-core" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/1b/36/d3b373c96fbfe5dd76ad70b25826b2017cf5ffe61df2a19d85e5947c0d0c/agent_client_protocol-1.1.0.tar.gz", hash = "sha256:1ef6932a0d95aed6bed4fc9680ce78f3d552780b7fe4704722a177a1ea445040", size = 204148, upload-time = "2026-11-26T00:49:55.969Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/62/9d/f0747406b27b426c84a914f70e2561d9782feaf7c53981ce9ece07853e68/agent_client_protocol-1.2.0.tar.gz", hash = "sha256:bfb75257554e411e2a47ca9bbc093d4414b7b39ad00e4ab5d7631eeb945abc25", size = 253154, upload-time = "2026-12-27T19:38:53.63Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a9/d1/2566083a7bd351a19a68c767974167271c4cdb754443c3137fe14653deb2/agent_client_protocol-1.1.0-py3-none-any.whl", hash = "sha256:41c0860f28eee5dcc32c1e22d451008eb8280872dad5f938360a252021e52fd1", size = 134977, upload-time = "2026-11-26T00:49:54.504Z" },
+    { url = "https://files.pythonhosted.org/packages/8c/06/265d440b39de29cd92c43b5ffc1956a30e292ce1ca5ad239778033e3e7bc/agent_client_protocol-1.2.0-py3-none-any.whl", hash = "sha256:75dd74c64218eae11574c459299807b231a48d39efca4fbf4539bfaad1d82b82", size = 158060, upload-time = "2026-12-27T19:38:52.661Z" },
 ]
 
 [[package]]
@@ -1965,16 +1965,16 @@ wheels = [
 
 [[package]]
 name = "langchain-openai"
-version = "1.3.3"
+version = "1.3.5"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "langchain-core" },
     { name = "openai" },
     { name = "tiktoken" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d0/f3/b38e052f943a75ba0e6762c0a50b6f1d6bcd52a9ce63386d8803c2ff506e/langchain_openai-1.3.3.tar.gz", hash = "sha256:143769bf943820b80db769e47ca8fd0aac08ed18714519333b044c4431e9aa67", size = 3256559, upload-time = "2026-06-22T22:54:05.445Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d1/7e/43eef3f8fae2668f52e2222fdc26b6de58acf158bcb580e32e88a299260d/langchain_openai-1.3.5.tar.gz", hash = "sha256:c1db2256a42ac46e8e7b0564c5ccb478b9f58dc047a58935da33c82e6e1f9a07", size = 3261548, upload-time = "2026-07-10T18:58:29.576Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2f/4b/7520114de1ce36bb17cbc98d0fcda048a9f755bedaeb73b92137aeaaf1db/langchain_openai-1.3.3-py3-none-any.whl", hash = "sha256:e469659862c8aabba4f6653df973206e7be54f98cf2275c86be7f06b7abe20d7", size = 120437, upload-time = "2026-06-22T22:54:03.8Z" },
+    { url = "https://files.pythonhosted.org/packages/61/64/4e0918cb96ff2b49e06acd9c11c250297d727d2fcce9e012d62efb73b4d6/langchain_openai-1.3.5-py3-none-any.whl", hash = "sha256:f586263b884bceb3d426ec84d3bfbd27051c3c92ae668da6175629e3f44dcec5", size = 121601, upload-time = "2026-07-10T18:58:28.327Z" },
 ]
 
 [[package]]
@@ -2811,8 +2811,8 @@ requires-dist = [
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.10" },
     { name = "octop-browser", specifier = ">=1.0.1" },
     { name = "octop-gateway", specifier = ">=1.0.8" },
-    { name = "octop-harness", extras = ["all", "cubesandbox-native", "e2b-compat", "remote-backends"], specifier = ">=1.0.17" },
-    { name = "octop-memory", specifier = ">=1.0.9" },
+    { name = "octop-harness", extras = ["all", "cubesandbox-native", "e2b-compat", "remote-backends"], specifier = ">=1.0.20" },
+    { name = "octop-memory", specifier = ">=1.0.10" },
     { name = "onnxruntime", marker = "extra == 'knowledge-ocr'", specifier = ">=1.17" },
     { name = "openpyxl", specifier = ">=3.1" },
     { name = "packaging", specifier = ">=24" },
@@ -2908,7 +2908,7 @@ wheels = [
 
 [[package]]
 name = "octop-harness"
-version = "1.0.17"
+version = "1.0.20"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "deepagents" },
@@ -2927,9 +2927,9 @@ dependencies = [
     { name = "pyyaml" },
     { name = "tzdata" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e3/23/62918464e9bc3f10bcb8b97efc6711c56dfe48bb3380cdc152728f2bac8e/octop_harness-1.0.17.tar.gz", hash = "sha256:3dc3fccd6a853afcb103185dcb654f0894f211cd6905058c11ba92683aba8b9a", size = 1118152, upload-time = "2026-12-24T12:13:54.902Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/23/f2/21c5932c150dbb0f78318ce62f035315c5beebfca2cab0c12f1b71bff03b/octop_harness-1.0.20.tar.gz", hash = "sha256:e951ef6be3a5525a1d75cdfed8d8810607ada87cd42999eba826ef20054f969e", size = 1179076, upload-time = "2026-12-31T08:42:45.54Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/32/20/7beab3bc8f12e02f14e33febf0f6b13a68a870cf0aedfccf1604d7a67fea/octop_harness-1.0.17-py3-none-any.whl", hash = "sha256:33339a09f5af4bdddb4e087bf6681e9ebfc84a758e6033ffc6b5e9ab53269503", size = 1314094, upload-time = "2026-12-24T12:13:53.589Z" },
+    { url = "https://files.pythonhosted.org/packages/7c/c4/a78635df340745f7899e4fba3f0891e8f34c207c075885831d67fb4c3c36/octop_harness-1.0.20-py3-none-any.whl", hash = "sha256:151601268c147c1a02bc5137dd92954a461e1c87c42fa3afee67bb7e157f6687", size = 1376813, upload-time = "2026-12-31T08:42:44.094Z" },
 ]
 
 [package.optional-dependencies]
@@ -2964,11 +2964,11 @@ remote-backends = [
 
 [[package]]
 name = "octop-memory"
-version = "1.0.9"
+version = "1.0.10"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/cf/8e/df8f8fed6aa55cf121a051f35eb8272949b2ea897452d2355877a841bb75/octop_memory-1.0.9.tar.gz", hash = "sha256:eaeb5d11fb2de8db98f316ffdd3d58608eeff188bb3ae5fd228b0c0bb866fc88", size = 781640, upload-time = "2026-12-16T05:05:38.148Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7a/c7/d486d243d72a0b71afa533dd01b19500048c427b0c721dae50bcbcc820e5/octop_memory-1.0.10.tar.gz", hash = "sha256:d80928a035db846ceb7abec8d4eaaaab2023045934ac0eafdead8c02f71e3364", size = 1179112, upload-time = "2026-12-30T14:58:16.065Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/08/cf/a219f12909d98402f8450480a688309c095f152d26b3c62b555ca185cf49/octop_memory-1.0.9-py3-none-any.whl", hash = "sha256:fb13d07deed275bbfed02842077f73621a0494e09952a4a4b7b3a35bf667b21a", size = 488589, upload-time = "2026-12-16T05:05:36.787Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/b7/86b69056e22e6b8481b2e523a7e7ebab1335a2096bcae7e158a0fd8523ed/octop_memory-1.0.10-py3-none-any.whl", hash = "sha256:724856aa442e65b408861f81b5c05afa71ff3f12fad18cd78e01c467b6153d52", size = 835987, upload-time = "2026-12-30T14:58:14.757Z" },
 ]
 
 [[package]]
@@ -3018,7 +3018,7 @@ wheels = [
 
 [[package]]
 name = "openai"
-version = "2.44.0"
+version = "2.54.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
@@ -3030,9 +3030,9 @@ dependencies = [
     { name = "tqdm" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/49/f5/7c7cb955305cb41f7f3c5fd7e0e38bf6bbf2658468863d4b7b868a5cb8df/openai-2.44.0.tar.gz", hash = "sha256:68a5a5ffad82b8ff7d451c437529fb64f7c3b8123aaf0c021966a882d9e3947d", size = 988753, upload-time = "2026-06-24T20:56:02.293Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/50/9a/8c75e8c8a5b407a0586faeb2afac91674ff955c191ecc1d6d3b6669f6788/openai-2.54.0.tar.gz", hash = "sha256:e3e6f8bc1ba30ddf381ace1a14340eed381cb984a1a59bd0f34b5be3b5d49cfa", size = 1100285, upload-time = "2026-08-11T18:46:59.035Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ae/f4/561ed79fd94876160018a5e75254cfcb9b0e62d4dded9dcb20072e86d623/openai-2.44.0-py3-none-any.whl", hash = "sha256:0a2a3ab2e29aeda368700f662ff9ba0f9df17ba4c54577a64e08b8115a3cc0ad", size = 1366216, upload-time = "2026-06-24T20:55:58.882Z" },
+    { url = "https://files.pythonhosted.org/packages/64/a8/bb76c7356de8ad57f59d5ff993d434df0607f07f08bcc9c9a5c275e399c0/openai-2.54.0-py3-none-any.whl", hash = "sha256:89089789197ccdb87f173a03145ed1598d00795220c93e96cf712b1cbf5e5f2b", size = 1660351, upload-time = "2026-08-11T18:46:56.684Z" },
 ]
 
 [[package]]

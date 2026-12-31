@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildProviderDraft,
+  normalizeRoutes,
   trimmedFormString,
   type MediaProviderDraft,
 } from "./index";
@@ -42,6 +43,55 @@ describe("trimmedFormString", () => {
 });
 
 describe("buildProviderDraft", () => {
+  it("only retains the key for the original API address", () => {
+    const gateway = provider({
+      provider: "openai-compatible",
+      base_url: "https://gateway.test/api",
+      api_key_set: true,
+    });
+    const same = buildProviderDraft(
+      gateway,
+      { base_url: gateway.base_url + "/" },
+      {},
+    );
+    const changed = buildProviderDraft(
+      gateway,
+      { base_url: "https://gateway.test/other" },
+      {},
+    );
+    expect(same.api_key_set).toBe(true);
+    expect(changed.api_key_set).toBe(false);
+    expect(changed.api_key).toBe("");
+  });
+
+  it("preserves existing routes and uses only enabled capabilities for new ones", () => {
+    const existing = provider({ api_key_set: true, video_enabled: false });
+    const image = provider({
+      id: "openai-default",
+      provider: "openai",
+      video_enabled: false,
+      api_key: "test-image",
+    });
+    const video = provider({
+      id: "gateway",
+      provider: "openai-compatible",
+      image_enabled: false,
+      api_key: "test-video",
+    });
+    const routes = normalizeRoutes(
+      [image, video, existing],
+      existing.id,
+      null,
+      null,
+    );
+    expect(routes.default_image_provider).toBe(existing.id);
+    expect(routes.default_video_provider).toBe(video.id);
+    expect(routes.default_three_d_provider).toBe(null);
+    expect(
+      normalizeRoutes([image], null, video.id, null).default_video_provider,
+    ).toBe(null);
+  });
+
   it("keeps the configured model when its input is unmounted", () => {
     // "启用生图工具"/"启用生视频工具" switched off: the model Form.Items
     // unmount, so `validateFields()` does not return them. The preserved store
