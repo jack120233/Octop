@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import {
@@ -23,6 +30,7 @@ import {
   Bot,
   Plus,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Route,
@@ -92,7 +100,10 @@ type CompactPickerKey =
   | "shortcut"
   | "upload";
 
-type ToolbarPickerKey = Exclude<CompactPickerKey, "shortcut" | "upload">;
+type ToolbarPickerKey = Exclude<
+  CompactPickerKey,
+  "model" | "shortcut" | "upload"
+>;
 
 function resolveModelLogo(model: {
   provider_name: string;
@@ -335,7 +346,7 @@ export default function ChatInputActionsRow({
   const [compactPicker, setCompactPicker] = useState<CompactPickerKey | null>(
     null,
   );
-  /** Picker opened from a toolbar button when the plus menu has fewer than 3 items. */
+  /** Picker opened directly from a toolbar button. */
   const [inlinePicker, setInlinePicker] = useState<CompactPickerKey | null>(
     null,
   );
@@ -460,7 +471,6 @@ export default function ChatInputActionsRow({
   const overflowKeys = (
     [
       showModePicker ? "mode" : null,
-      showModelPicker ? "model" : null,
       showConnectorPicker ? "connector" : null,
       showKnowledgePicker ? "knowledge" : null,
       showSkillPicker ? "skill" : null,
@@ -468,9 +478,9 @@ export default function ChatInputActionsRow({
       showSubagentPicker ? "subagent" : null,
     ] as const
   ).filter((key): key is ToolbarPickerKey => key !== null);
-  // A narrow dock already folds every control into the plus menu.
-  const flattenOverflow =
-    !useCompactControls && overflowKeys.length > 0 && overflowKeys.length < 3;
+  // Count the pinned model button so the other tools keep their original layout.
+  const toolbarCount = overflowKeys.length + (showModelPicker ? 1 : 0);
+  const flattenOverflow = !useCompactControls && toolbarCount < 3;
   const showOverflowMenu =
     useCompactControls || (!flattenOverflow && overflowKeys.length > 0);
 
@@ -481,17 +491,22 @@ export default function ChatInputActionsRow({
     mentionedExperts.length +
     mentionedSubagents.length;
 
-  const closeCompactPicker = () => {
+  const closeCompactPicker = useCallback(() => {
     setCompactPicker(null);
     setReasoningModelRef(null);
     setModelQuery("");
-  };
+  }, []);
 
-  const closePlusMenu = () => {
+  const closePlusMenu = useCallback(() => {
     setOverflowPopoverOpen(false);
     setInlinePicker(null);
     closeCompactPicker();
-  };
+  }, [closeCompactPicker]);
+
+  useEffect(() => {
+    const hiddenPicker = useCompactControls ? inlinePicker : compactPicker;
+    if (hiddenPicker === "model") closePlusMenu();
+  }, [useCompactControls, inlinePicker, compactPicker, closePlusMenu]);
 
   const openCompactPicker = (key: CompactPickerKey) => {
     setReasoningModelRef(null);
@@ -975,7 +990,7 @@ export default function ChatInputActionsRow({
           </span>
         </button>
       )}
-      {showModelPicker && (
+      {useCompactControls && showModelPicker && (
         <button
           type="button"
           className={cx(
@@ -1339,6 +1354,7 @@ export default function ChatInputActionsRow({
     compactPicker ? renderPickerBody(compactPicker) : null;
 
   const renderSecondaryActions = () => {
+    const modelOpen = inlinePicker === "model" && !lockThreadSettings;
     const plusButton = (
       <button
         className={cx(
@@ -1360,8 +1376,6 @@ export default function ChatInputActionsRow({
       switch (key) {
         case "mode":
           return <ModeIcon size={16} />;
-        case "model":
-          return <Cpu size={16} />;
         case "connector":
           return <Link2 size={16} />;
         case "knowledge":
@@ -1464,6 +1478,32 @@ export default function ChatInputActionsRow({
             >
               {plusButton}
             </Tooltip>
+          </Popover>
+        )}
+        {!useCompactControls && showModelPicker && (
+          <Popover
+            trigger="click"
+            placement="topLeft"
+            arrow={false}
+            open={modelOpen}
+            onOpenChange={(open) =>
+              open ? setInlinePicker("model") : closePlusMenu()
+            }
+            overlayClassName={styles.modelPopover}
+            content={modelMenu}
+          >
+            <button
+              type="button"
+              className={cx(styles.secondaryBtn, styles.modelTrigger)}
+              disabled={lockThreadSettings}
+              title={settingsLockedHint ?? selectedModelTriggerLabel}
+              aria-label={`${compactPickerTitle.model} ${selectedModelTriggerLabel}`}
+              aria-expanded={modelOpen}
+            >
+              <Cpu size={15} />
+              <span>{selectedModelTriggerLabel}</span>
+              <ChevronDown size={13} />
+            </button>
           </Popover>
         )}
         {onHitlPolicyChange &&

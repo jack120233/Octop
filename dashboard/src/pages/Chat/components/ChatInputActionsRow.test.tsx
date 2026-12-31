@@ -90,7 +90,7 @@ describe("ChatInputActionsRow plus menu", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByLabelText("Model"));
+    fireEvent.click(screen.getByLabelText("Model Auto"));
     expect(
       await screen.findByText("chat.modelAutoPreferredHint"),
     ).toBeInTheDocument();
@@ -110,7 +110,7 @@ describe("ChatInputActionsRow plus menu", () => {
     );
 
     expect(screen.queryByTestId("composer-plus")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Model")).toBeInTheDocument();
+    expect(screen.getByLabelText("Model Auto")).toBeInTheDocument();
     expect(
       screen.getByLabelText("chat.conversationMode.picker"),
     ).toBeInTheDocument();
@@ -125,6 +125,42 @@ describe("ChatInputActionsRow plus menu", () => {
       screen.queryByTestId("conversation-mode-hint"),
     ).not.toBeInTheDocument();
     expect(screen.getByTestId("context-window-ring")).toBeInTheDocument();
+  });
+
+  it("shows the current model but locks switching for a shared thread", async () => {
+    render(
+      <MemoryRouter>
+        <ChatInputActionsRow
+          {...baseProps}
+          selectedModel="Provider/compact-model"
+          lockThreadSettings
+        />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByLabelText("Model Compact Model")).toBeDisabled();
+  });
+
+  it("closes the model panel when switching toolbar layouts", async () => {
+    const toolbar = (isMobile: boolean) => (
+      <MemoryRouter>
+        <ChatInputActionsRow {...baseProps} isMobile={isMobile} />
+      </MemoryRouter>
+    );
+    const { rerender } = render(toolbar(false));
+    fireEvent.click(screen.getByLabelText("Model Auto"));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Model Auto")).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      ),
+    );
+    rerender(toolbar(true));
+    rerender(toolbar(false));
+    expect(screen.getByLabelText("Model Auto")).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
   });
 
   it("hides context usage for a managed expert", () => {
@@ -242,7 +278,7 @@ describe("ChatInputActionsRow plus menu", () => {
 
     expect(screen.getByLabelText("connectors.chatPicker")).toBeInTheDocument();
     expect(screen.getByLabelText("chat.knowledgePicker")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Model")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Model /)).not.toBeInTheDocument();
   });
 
   it("keeps the expert picker for a managed expert", () => {
@@ -320,7 +356,9 @@ describe("ChatInputActionsRow plus menu", () => {
         screen.queryByTestId("conversation-mode-hint"),
       ).not.toBeInTheDocument();
 
+      expect(screen.queryByLabelText(/^Model /)).not.toBeInTheDocument();
       fireEvent.click(screen.getByTestId("composer-plus"));
+      expect(await screen.findByText("Model")).toBeInTheDocument();
       expect(
         await screen.findByText("chat.polish.tooltip"),
       ).toBeInTheDocument();
@@ -416,14 +454,17 @@ describe("ChatInputActionsRow plus menu", () => {
     await waitFor(() => {
       expect(document.querySelector(".ant-popover")).toBeInTheDocument();
     });
-    expect(screen.getByText("Model")).toBeInTheDocument();
+    expect(screen.getByLabelText("Model Auto")).toBeInTheDocument();
+    expect(screen.queryByText("Model")).not.toBeInTheDocument();
     expect(screen.queryByTestId("composer-plus-panel")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByText("Model"));
+    fireEvent.click(screen.getByText("chat.conversationMode.picker"));
 
     const panel = await screen.findByTestId("composer-plus-panel");
     expect(panel.getAttribute("data-align")).toMatch(/^(top|bottom)$/);
-    expect(panel.querySelector("img")).not.toBeNull();
+    expect(
+      within(panel).getByText("chat.conversationMode.plan"),
+    ).toBeInTheDocument();
     const menu = document.querySelector("[class*='plusFlyoutMenu']");
     if (menu && menu.getBoundingClientRect().height > 0) {
       expect(
@@ -432,11 +473,9 @@ describe("ChatInputActionsRow plus menu", () => {
     }
     expect(document.querySelector(".ant-drawer-content")).toBeNull();
     expect(document.querySelector(".ant-popover")).toBeInTheDocument();
-    expect(screen.getByText("Model")).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("Search models")).toBeInTheDocument();
   });
 
-  it("filters models from the plus-menu search box", async () => {
+  it("keeps model search in the plus menu on mobile", async () => {
     const extraModels: ResolvedModel[] = [
       ...models,
       {
@@ -452,6 +491,7 @@ describe("ChatInputActionsRow plus menu", () => {
       <MemoryRouter>
         <ChatInputActionsRow
           {...baseProps}
+          isMobile
           availableModels={extraModels}
           availableConnectors={[]}
           onConnectorsChange={vi.fn()}
@@ -522,13 +562,13 @@ describe("ChatInputActionsRow plus menu", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByTestId("composer-plus"));
-    expect(await screen.findByText("DeepSeek-V4.1-Flash")).toBeInTheDocument();
+    const trigger = screen.getByLabelText("Model DeepSeek-V4.1-Flash");
+    expect(trigger).toHaveTextContent("DeepSeek-V4.1-Flash");
     expect(
       screen.queryByText("DeepSeek 账号 / DeepSeek-V4.1-Flash"),
     ).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByText("Model"));
+    fireEvent.click(trigger);
 
     const accountGroup = await screen.findByRole("group", {
       name: "DeepSeek 账号",
@@ -548,8 +588,7 @@ describe("ChatInputActionsRow plus menu", () => {
     expect(onModelChange).toHaveBeenCalledWith("ds-api/deepseek-v4.1-flash");
 
     // Re-open and verify searching by provider display name keeps that group.
-    fireEvent.click(screen.getByTestId("composer-plus"));
-    fireEvent.click(await screen.findByText("Model"));
+    fireEvent.click(trigger);
     fireEvent.change(await screen.findByPlaceholderText("Search models"), {
       target: { value: "DeepSeek API" },
     });
@@ -623,8 +662,7 @@ describe("ChatInputActionsRow plus menu", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByTestId("composer-plus"));
-    fireEvent.click(await screen.findByText("Model"));
+    fireEvent.click(screen.getByLabelText("Model Model A"));
 
     fireEvent.click(await screen.findByLabelText("Other / Model B 思考模式"));
     expect(onModelChange).not.toHaveBeenCalled();

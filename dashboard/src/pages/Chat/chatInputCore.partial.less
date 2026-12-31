@@ -245,6 +245,12 @@
   }
 }
 
+@container chat-main (max-width: 880px) {
+  .actionsRow:has(.modelTrigger):has(.modeHint) {
+    .actionsRowCompact();
+  }
+}
+
 @media (max-width: 767px) {
   .actionsRow {
     flex-wrap: wrap;
@@ -356,6 +362,28 @@
   &:focus-visible {
     outline: 2px solid var(--fn-color-brand);
     outline-offset: 2px;
+  }
+}
+
+.secondaryBtn.modelTrigger {
+  width: auto;
+  max-width: min(200px, 22cqi);
+  gap: 5px;
+  padding: 0 8px;
+  font-size: 13px;
+  line-height: 1.4;
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.inputWrapper:has(.modelTrigger) .imagePreviewBar {
+  &:has(> .contextChipModel:only-child),
+  > .contextChipModel {
+    display: none;
   }
 }
 
