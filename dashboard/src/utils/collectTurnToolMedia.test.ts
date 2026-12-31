@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../pages/Chat/hooks/useChat";
 import type { AssistantTurnSplit } from "../pages/Chat/utils/messageContent";
 import { collectTurnToolMedia } from "./collectTurnToolMedia";
+import { agentMediaPreviewUrl, workspaceDownloadUrl } from "./toolMediaBlocks";
 
 function makeToolMessage(partial: {
   id: string;
@@ -34,6 +35,75 @@ function makeSplit(tools: ChatMessage[]): AssistantTurnSplit {
 }
 
 describe("collectTurnToolMedia", () => {
+  it("shows a generated image once when sent again by absolute path", () => {
+    const path = "generated/images/art.png";
+    const preview = agentMediaPreviewUrl(
+      "A1",
+      `/data/.octop/agents/A1/${path}`,
+    );
+    const generated = makeToolMessage({
+      id: "generate",
+      name: "generate_image",
+      output: JSON.stringify({
+        type: "image_gen_tool_result",
+        images: [{ path, mediaType: "image/png" }],
+      }),
+    });
+    const sent = makeToolMessage({
+      id: "send",
+      name: "send_file_to_user",
+      arguments: JSON.stringify({ file_path: path }),
+      output: JSON.stringify({
+        type: "image",
+        filename: "art.png",
+        source: { type: "url", url: preview },
+        preview_url: preview,
+      }),
+    });
+
+    const first = collectTurnToolMedia(makeSplit([generated]), "A1");
+    expect(first.images).toHaveLength(1);
+    expect(
+      collectTurnToolMedia(makeSplit([generated, sent]), "A1").images,
+    ).toEqual(first.images);
+    expect(collectTurnToolMedia(makeSplit([sent]), "A1").images).toHaveLength(
+      1,
+    );
+  });
+
+  it("keeps distinct images in order across paths and agents on replay", () => {
+    const paths = [
+      "generated/images/a.png",
+      "generated/images/b.png",
+      "other/a.png",
+    ];
+    const generated = makeToolMessage({
+      id: "generate",
+      name: "generate_image",
+      output: JSON.stringify({
+        type: "image_gen_tool_result",
+        images: paths.map((path) => ({ path, mediaType: "image/png" })),
+      }),
+      attachments: paths.map((path) => ({
+        kind: "image",
+        url: workspaceDownloadUrl("A1", path),
+        filename: path.split("/").pop(),
+      })),
+    });
+    const other = agentMediaPreviewUrl("A2", paths[0]);
+    const sent = makeToolMessage({
+      id: "send",
+      name: "send_file_to_user",
+      attachments: [{ kind: "image", url: other, filename: "a.png" }],
+    });
+
+    const media = collectTurnToolMedia(makeSplit([generated, sent]), "A1");
+    expect(media.images.map((image) => image.url)).toEqual([
+      ...paths.map((path) => agentMediaPreviewUrl("A1", path, "image/png")),
+      other,
+    ]);
+  });
+
   it("does not surface old image paths from directory listing or file read tools", () => {
     const split = makeSplit([
       makeToolMessage({

@@ -1,8 +1,10 @@
 import type { ChatMessage } from "../pages/Chat/hooks/useChat";
+import { dockFileTabId } from "../pages/Chat/utils/dockFilePath";
 import type { AssistantTurnSplit } from "../pages/Chat/utils/messageContent";
 import {
   collectToolMediaFromToolData,
   toolDeliversMedia,
+  workspacePathFromAccessUrl,
   type ToolMediaItem,
 } from "./toolMediaBlocks";
 
@@ -17,6 +19,7 @@ export function collectTurnToolMedia(
   agentId?: string | null,
 ): TurnToolMedia {
   const images: ToolMediaItem[] = [];
+  const seenImages = new Set<string>();
   const videos: ToolMediaItem[] = [];
   const files: Array<{ url: string; filename?: string }> = [];
 
@@ -31,7 +34,17 @@ export function collectTurnToolMedia(
       owner,
       msg.attachments,
     );
-    images.push(...batch.images);
+    for (const image of batch.images) {
+      // Generation and delivery can reference the same file by relative and absolute paths.
+      const agent = image.url.match(
+        /^\/api\/agents\/([^/]+)\/(?:media\/preview|workspace\/download)\?/,
+      )?.[1];
+      const path = agent && workspacePathFromAccessUrl(image.url);
+      const key = path ? dockFileTabId(path, agent) : image.url;
+      if (seenImages.has(key)) continue;
+      seenImages.add(key);
+      images.push(image);
+    }
     videos.push(...batch.videos);
     files.push(...batch.files);
   }
